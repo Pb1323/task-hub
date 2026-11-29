@@ -24,7 +24,7 @@ test('clean() keeps only known keys and bounds sizes', () => {
   const out = clean({ evil: 1, tasks: [{ id: 'a', text: 'x'.repeat(500), done: 1, extra: 'no' }, null, 'str'] }, SETTINGS);
   assert.deepStrictEqual(Object.keys(out), ['tasks']);
   assert.strictEqual(out.tasks.length, 1);
-  assert.strictEqual(out.tasks[0].text.length, 140);
+  assert.strictEqual(out.tasks[0].text.length, 500);
   assert.strictEqual(out.tasks[0].done, true);
   assert.strictEqual('extra' in out.tasks[0], false);
 });

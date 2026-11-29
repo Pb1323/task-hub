@@ -7,9 +7,17 @@ function today() { // local calendar date, so the habit rings reset at local mid
 // Only known keys, only sane shapes, bounded sizes: the renderer is ours but data on disk should stay clean.
 const str = (v, n) => String(v == null ? '' : v).slice(0, n);
 const num = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+// Tasks also carry the phone-sync fields (Daybook): day/time, doneAt, createdAt, updatedAt.
+function cleanTask(t) {
+  const o = { id: str(t.id, 64), text: str(t.text, 500), done: !!t.done, when: ['today', 'week', 'later'].includes(t.when) ? t.when : 'week', ...(t.source === 'claude' ? { source: 'claude', project: str(t.project, 40) } : {}) };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(t.day))) o.day = t.day;
+  if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t.time))) o.time = t.time;
+  for (const k of ['doneAt', 'createdAt', 'updatedAt']) if (Number.isFinite(t[k]) && t[k] > 0 && t[k] < 1e13) o[k] = t[k];
+  return o;
+}
 function clean(s, currentSettings) {
   const out = {};
-  if (Array.isArray(s.tasks)) out.tasks = s.tasks.filter((t) => t && typeof t === 'object').slice(0, 500).map((t) => ({ id: str(t.id, 24), text: str(t.text, 140), done: !!t.done, when: ['today', 'week', 'later'].includes(t.when) ? t.when : 'week', ...(t.source === 'claude' ? { source: 'claude', project: str(t.project, 40) } : {}) }));
+  if (Array.isArray(s.tasks)) out.tasks = s.tasks.filter((t) => t && typeof t === 'object').slice(0, 500).map(cleanTask);
   if (Array.isArray(s.links)) out.links = s.links.filter((l) => l && typeof l === 'object').slice(0, 24).map((l) => ({ name: str(l.name, 24), url: str(l.url, 300), color: str(l.color, 9), glyph: str(l.glyph, 4) }));
   if (s.focus && typeof s.focus === 'object') {
     const f = s.focus;
@@ -172,4 +180,44 @@ function claudeInbox(raw, existing, mkId) {
   return out;
 }
 
-module.exports = { claudeInbox, today, clean, safeUrl, rollHabits, pickDue, stripMd, norm, parseGoals, toggleGoalLine, parseStatusBoard, folderFor, extractDoc, parseRss, cut };
+// ---------- phone sync (Daybook, through the owner's relay; see phone-companion/sync-worker) ----------
+const SAME = ['text', 'done', 'when', 'day', 'time', 'source', 'project'];
+const addDaysKey = (k, n) => { const [y, m, d] = k.split('-').map(Number), x = new Date(y, m - 1, d + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+// Bucket for a task that arrives from the phone without one: due by today -> today, within a week -> week, else later.
+function whenFor(day, todayKey) { return !day || day <= todayKey ? 'today' : day <= addDaysKey(todayKey, 6) ? 'week' : 'later'; }
+// After the renderer saved: new/changed tasks get a fresh updatedAt (+doneAt/createdAt, day kept in step with a moved bucket);
+// unchanged ones keep theirs. Returns the ids that disappeared (deleted here) so they can be sent as tombstones.
+function syncStamp(prev, next, now, todayKey) {
+  const old = new Map((prev || []).map((t) => [t.id, t])), seen = new Set();
+  for (const t of next) {
+    seen.add(t.id);
+    const o = old.get(t.id);
+    if (o && o.updatedAt && SAME.every((k) => (o[k] || '') === (t[k] || ''))) { for (const k of ['updatedAt', 'doneAt', 'createdAt']) { if (o[k]) t[k] = o[k]; else delete t[k]; } continue; }
+    t.doneAt = t.done ? (o && o.done && o.doneAt) || now : 0;
+    t.createdAt = (o && o.createdAt) || t.createdAt || now;
+    if (o && o.when !== t.when) { if (t.when === 'today' && t.day && t.day > todayKey) t.day = todayKey; if (t.when !== 'today' && t.day && t.day <= todayKey) delete t.day; }
+    t.updatedAt = Math.max(now, ((o && o.updatedAt) || 0) + 1);
+  }
+  return [...old.keys()].filter((id) => !seen.has(id));
+}
+function syncWire(t) {
+  return { id: t.id, text: t.text, done: !!t.done, doneAt: t.doneAt || 0, createdAt: t.createdAt || 0, day: t.day || '', time: t.time || '', when: t.when || 'week', project: t.project || '', source: t.source || '', updatedAt: t.updatedAt };
+}
+// Merge records from the relay into the task list (newest updatedAt wins; deletions remove). Mutates; returns counts.
+function syncApply(tasks, incoming, todayKey) {
+  let changed = 0, top = 0;
+  for (const r of Array.isArray(incoming) ? incoming : []) {
+    if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !Number.isFinite(r.updatedAt)) continue;
+    top = Math.max(top, r.updatedAt);
+    const i = tasks.findIndex((t) => t.id === r.id), cur = tasks[i];
+    if (cur && r.updatedAt <= (cur.updatedAt || 0)) continue;
+    if (r.deleted) { if (cur) { tasks.splice(i, 1); changed++; } continue; }
+    if (typeof r.text !== 'string' || !r.text.trim()) continue;
+    const t = cleanTask({ ...r, when: r.when || whenFor(r.day, todayKey) });
+    if (cur) tasks[i] = t; else tasks.unshift(t);
+    changed++;
+  }
+  return { changed, top };
+}
+
+module.exports = { syncStamp, syncWire, syncApply, whenFor, claudeInbox, today, clean, safeUrl, rollHabits, pickDue, stripMd, norm, parseGoals, toggleGoalLine, parseStatusBoard, folderFor, extractDoc, parseRss, cut };

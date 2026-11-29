@@ -114,8 +114,40 @@ function ingestInbox() {
   const add = L.claudeInbox(raw, state.tasks, () => Math.random().toString(36).slice(2, 10));
   try { fs.renameSync(inboxFile(), inboxFile() + '.done'); } catch { try { fs.unlinkSync(inboxFile()); } catch { /* ignore */ } }
   if (!add.length) return;
+  const now = Date.now();
+  add.forEach((t) => { t.createdAt = now; t.updatedAt = now; });
   state.tasks = [...add, ...state.tasks];
-  saveSoon(); push();
+  saveSoon(); push(); phoneSyncSoon();
+}
+
+// ---------- phone sync (Daybook) ----------
+// %APPDATA%\task-hub\sync.json = { url, token, cursor, pushed, tombs, at, err } (main process only; the token never reaches a renderer).
+// Pushes tasks changed since the last push plus deletions, pulls what changed on the relay. Every 8 s while running, and 1 s after a change.
+const syncFile = () => udir('sync.json');
+let sy = null, syBusy = false, syAgain = false, syTimer;
+function syncLoad() { if (sy) return sy; try { sy = JSON.parse(fs.readFileSync(syncFile(), 'utf8')); } catch { sy = null; } if (sy) sy.tombs = sy.tombs || {}; return sy; }
+function syncWrite() { try { fs.writeFileSync(syncFile() + '.tmp', JSON.stringify(sy, null, 2)); fs.renameSync(syncFile() + '.tmp', syncFile()); } catch (e) { console.error('sync save failed', e.message); } }
+function phoneSyncSoon() { if (!syncLoad()) return; clearTimeout(syTimer); syTimer = setTimeout(phoneSync, 1000); }
+async function phoneSync() {
+  const c = syncLoad(); if (!c || !c.url || !c.token || (TEST && !process.env.TASKHUB_SYNC_TEST)) return;
+  if (syBusy) { syAgain = true; return; } syBusy = true;
+  try {
+    const now = Date.now();
+    let stamped = false; state.tasks.forEach((t) => { if (!t.updatedAt) { t.updatedAt = now; t.createdAt = t.createdAt || now; stamped = true; } });
+    if (stamped) saveSoon();
+    const tombs = { ...c.tombs };
+    const out = [...state.tasks.filter((t) => t.updatedAt > (c.pushed || 0)).map(L.syncWire), ...Object.entries(tombs).map(([id, u]) => ({ id, deleted: true, updatedAt: u }))];
+    const r = await fetch(c.url, { method: 'POST', headers: { Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ cursor: c.cursor || 0, tasks: out }), signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('relay HTTP ' + r.status);
+    const res = await r.json();
+    const { changed, top } = L.syncApply(state.tasks, res.tasks, L.today());
+    for (const [id, u] of Object.entries(tombs)) if (c.tombs[id] === u) delete c.tombs[id];
+    c.pushed = Math.max(c.pushed || 0, top, ...out.map((x) => x.updatedAt));
+    if (Number.isInteger(res.cursor)) c.cursor = res.cursor;
+    c.at = Date.now(); delete c.err; if (res.more) syAgain = true;
+    if (changed) { saveSoon(); push(); }
+  } catch (e) { c.err = String(e && e.message || e).slice(0, 200); }
+  finally { syncWrite(); syBusy = false; if (syAgain) { syAgain = false; phoneSync(); } }
 }
 let inboxTimer;
 function watchInbox() {
@@ -777,7 +809,14 @@ ipcMain.handle('state:get', () => view());
 ipcMain.on('state:set', (_e, s) => {
   if (!s || typeof s !== 'object') return;
   const prev = JSON.stringify([state.settings.nudges, state.settings.eyesEvery, state.settings.reviseEvery]);
-  state = { ...state, ...clean(s, state.settings) };
+  const prevTasks = state.tasks, next = clean(s, state.settings);
+  if (next.tasks) {
+    const gone = L.syncStamp(prevTasks, next.tasks, Date.now(), L.today());
+    const c = syncLoad();
+    if (c) { const old = new Map(prevTasks.map((t) => [t.id, t])); gone.forEach((id) => { c.tombs[id] = Math.max(Date.now(), ((old.get(id) || {}).updatedAt || 0) + 1); }); if (gone.length) syncWrite(); }
+    phoneSyncSoon();
+  }
+  state = { ...state, ...next };
   if (JSON.stringify([state.settings.nudges, state.settings.eyesEvery, state.settings.reviseEvery]) !== prev) initNudges();
   saveSoon();
   push(_e.sender); // keep the other windows in step
@@ -907,6 +946,7 @@ app.whenReady().then(() => {
   if (process.env.TASKHUB_TEST_BANNER) setTimeout(() => { pending = 'water'; showBanner({ kind: 'water', ...KINDS.water, actions: true }); }, 3000);
   if (process.env.TASKHUB_DIGEST_NOW) setTimeout(() => runDigestUpdate(true), 5000); // run the daily digest update right away (used once to check it end to end)
   setInterval(keepAlive, 10000);
+  if (!TEST || process.env.TASKHUB_SYNC_TEST) { setTimeout(phoneSync, 3000); setInterval(phoneSync, 8000); }
   globalShortcut.register('Control+Alt+H', toggleVisible);
   globalShortcut.register('Control+Alt+M', nextDisplay);
   powerMonitor.on('resume', () => { initNudges(); pending = null; setTimeout(placeAll, 1500); }); // no backlog of reminders after sleep; re-fit once screens settle
