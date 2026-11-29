@@ -90,3 +90,9 @@ Claude (or any script) writes `%APPDATA%	ask-hub\inbox\claude-tasks.json` = `[{"
 - Links on items are discord.com/channels/... deep links built locally from the ref the model cites (model cannot supply URLs).
 - autoDigestTick now keeps retrying until EVERY part is present (it used to stop once the day file existed, so a failed funding/Discord part was never retried).
 - Verified 2026-11-25: syntax, 16 tests, headless no-tools call on a fake bundle (33 s, valid JSON, planted injection flagged not followed), CLI 401 path (exit 2 -> 'token rejected'). NOT verified: a real run with the real token, and the running app picks this up only after a restart.
+
+## Phone sync with Daybook (2026-11-29)
+- `%APPDATA%\task-hub\sync.json` = { url, token, cursor, pushed, tombs, at, err } (main process only, never sent to a renderer). If the file is missing, sync is off.
+- `phoneSync()` in src/main.js: every 8 s + 1 s after any task change (state:set, Claude inbox). Pushes tasks with updatedAt > pushed plus tombstones of tasks deleted here; pulls rows since `cursor`; `syncApply()` merges (newest wins). `syncStamp()` (src/lib.js) stamps changed tasks on every renderer save. Tasks now keep day/time/doneAt/createdAt/updatedAt; text limit 500, id 64.
+- Relay code + docs: phone-companion/sync-worker and phone-companion/status.md. Pairing link: `node tools/pair-link.js` (contains the secret).
+- Test switch: TASKHUB_SYNC_TEST=1 enables sync inside a TASKHUB_DATA_DIR throwaway profile (off by default there). Verified end to end 2026-11-29; real app restarted and synced. No Settings UI for sync status yet (read sync.json `err`/`at`).
