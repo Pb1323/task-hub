@@ -133,7 +133,7 @@ async function phoneSync() {
   if (syBusy) { syAgain = true; return; } syBusy = true;
   try {
     const now = Date.now();
-    let stamped = false; state.tasks.forEach((t) => { if (!t.updatedAt) { t.updatedAt = now; t.createdAt = t.createdAt || now; stamped = true; } });
+    let stamped = false; state.tasks.forEach((t) => { if (!t.updatedAt) { t.updatedAt = now; t.createdAt = t.createdAt || now; stamped = true; } if (t.done && !t.doneAt) { t.doneAt = 1; t.updatedAt = Math.max(now, t.updatedAt + 1); stamped = true; } }); // done before sync existed: not 'done today' on the phone
     if (stamped) saveSoon();
     const tombs = { ...c.tombs };
     const out = [...state.tasks.filter((t) => t.updatedAt > (c.pushed || 0)).map(L.syncWire), ...Object.entries(tombs).map(([id, u]) => ({ id, deleted: true, updatedAt: u }))];
