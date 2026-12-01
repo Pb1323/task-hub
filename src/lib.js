@@ -1,4 +1,4 @@
-// Pure helpers (no Electron), so they can be unit-tested with `node --test`.
+﻿// Pure helpers (no Electron), so they can be unit-tested with `node --test`.
 function today() { // local calendar date, so the habit rings reset at local midnight (not UTC)
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -43,7 +43,7 @@ function clean(s, currentSettings) {
   if (s.settings && typeof s.settings === 'object') {
     const t = s.settings, n = t.nudges || {}, g = t.goals || {};
     out.settings = { ...currentSettings, name: str(t.name, 24).trim() || currentSettings.name, pinned: !!t.pinned, nudgesOn: !!t.nudgesOn,
-      nudges: { water: num(n.water, 5, 240, 25), walk: num(n.walk, 5, 240, 50), stretch: num(n.stretch, 5, 240, 20) },
+      nudges: { water: num(n.water, 5, 240, 20), walk: num(n.walk, 5, 240, 50), stretch: num(n.stretch, 5, 240, 15) },
       goals: { water: num(g.water, 1, 99, 8), walk: num(g.walk, 1, 99, 6), stretch: num(g.stretch, 1, 99, 4) },
       eyesOn: t.eyesOn !== false, digestAuto: t.digestAuto !== false, focusAlarm: t.focusAlarm !== false, eyesEvery: num(t.eyesEvery, 5, 120, 10), reviseOn: t.reviseOn !== false, reviseEvery: num(t.reviseEvery, 1, 60, 5), chromeProfile: str(t.chromeProfile, 40).replace(/[^A-Za-z0-9 _-]/g, ''), mode: ['tab', 'side', 'big'].includes(t.mode) ? t.mode : 'tab' };
   }
@@ -67,11 +67,11 @@ function pickDue(next, now) {
 }
 
 // ---------- markdown / feed parsing (pure, unit-tested). Everything returned is plain text. ----------
-const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + 'â€¦' : s);
 function stripMd(s) {
   return String(s == null ? '' : s)
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, '').replace(/[*`~]+/g, "")
-    .replace(/�/g, '–').replace(/\s+/g, ' ').trim();
+    .replace(/ï¿½/g, 'â€“').replace(/\s+/g, ' ').trim();
 }
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -81,11 +81,11 @@ function parseGoals(md) {
   String(md).split('\n').forEach((raw, line) => {
     const l = raw.replace(/\r$/, '');
     const h = /^#{2,4}\s+(.*)$/.exec(l);
-    if (h) { section = stripMd(h[1]).replace(/\s*[—–(].*$/, '').trim() || section; return; }
+    if (h) { section = stripMd(h[1]).replace(/\s*[â€”â€“(].*$/, '').trim() || section; return; }
     const m = /^\s*- \[( |x|X)\]\s+(.*)$/.exec(l);
     if (!m) return;
     const pm = /^\*\*(.+?)\*\*/.exec(m[2]);
-    items.push({ line, done: m[1] !== ' ', raw: m[2], text: cut(stripMd(m[2]), 400), section, term: SHORT_RE.test(section) ? 'short' : 'long', project: pm ? stripMd(pm[1]).replace(/\s+[—–-].*$/, '') : '' });
+    items.push({ line, done: m[1] !== ' ', raw: m[2], text: cut(stripMd(m[2]), 400), section, term: SHORT_RE.test(section) ? 'short' : 'long', project: pm ? stripMd(pm[1]).replace(/\s+[â€”â€“-].*$/, '') : '' });
   });
   return items;
 }
@@ -116,7 +116,7 @@ function parseStatusBoard(md) {
 }
 
 function folderFor(name, folders) {
-  const n = norm(name.replace(/^↳\s*/, ''));
+  const n = norm(name.replace(/^â†³\s*/, ''));
   if (n.length < 3) return null;
   return folders.find((f) => norm(f) === n) || folders.find((f) => norm(f).startsWith(n) || n.startsWith(norm(f))) || folders.find((f) => norm(f).length > 5 && (norm(f).includes(n) || n.includes(norm(f)))) || null;
 }
@@ -167,7 +167,7 @@ function parseRss(xml, max = 8) {
 // Tasks Claude drops into %APPDATA%	ask-hub\inbox\claude-tasks.json: [{ "text": "...", "project": "..." }].
 // Returns the tasks to add (new ids, source 'claude'), skipping blanks and anything already open in the list.
 function claudeInbox(raw, existing, mkId) {
-  let arr; try { arr = JSON.parse(String(raw).replace(/^﻿/, '')); } catch { return []; }
+  let arr; try { arr = JSON.parse(String(raw).replace(/^ï»¿/, '')); } catch { return []; }
   if (!Array.isArray(arr)) return [];
   const seen = new Set((existing || []).filter((t) => !t.done).map((t) => norm(t.text)));
   const out = [];
@@ -220,4 +220,14 @@ function syncApply(tasks, incoming, todayKey) {
   return { changed, top };
 }
 
-module.exports = { syncStamp, syncWire, syncApply, whenFor, claudeInbox, today, clean, safeUrl, rollHabits, pickDue, stripMd, norm, parseGoals, toggleGoalLine, parseStatusBoard, folderFor, extractDoc, parseRss, cut };
+// The digest as the phone gets it: trimmed, and WITHOUT the Discord sections (they summarise private DMs and stay on this PC).
+function digestForPhone(d) {
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(String(d.date)) || !Array.isArray(d.sections)) return null;
+  const sections = d.sections.filter((x) => x && !/^discord/i.test(String(x.title || ''))).slice(0, 14).map((x) => ({
+    title: str(x.title, 80),
+    items: (Array.isArray(x.items) ? x.items : []).slice(0, 10).map((i) => ({ title: str(i && i.title, 140), text: str(i && i.text, 600), meta: str(i && i.meta, 160) })).filter((i) => i.title),
+  })).filter((x) => x.title && x.items.length);
+  return sections.length ? { date: d.date, sections } : null;
+}
+
+module.exports = { digestForPhone, syncStamp, syncWire, syncApply, whenFor, claudeInbox, today, clean, safeUrl, rollHabits, pickDue, stripMd, norm, parseGoals, toggleGoalLine, parseStatusBoard, folderFor, extractDoc, parseRss, cut };

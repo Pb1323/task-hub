@@ -44,3 +44,16 @@ test('syncWire round-trips through syncApply', () => {
   const list = []; L.syncApply(list, [L.syncWire(t)], T);
   assert.deepEqual(list[0], { id: 'x', text: 'X', done: true, when: 'today', day: T, doneAt: 3, createdAt: 2, updatedAt: 9 });
 });
+
+test('digestForPhone drops Discord sections, empty sections and bad dates, and trims fields', () => {
+  const d = L.digestForPhone({ date: '2026-12-01', sections: [
+    { title: 'AI models & tools', items: [{ title: 'A', text: 'x'.repeat(900), meta: 'm', url: 'https://x', idea: 'secret' }, { title: '' }] },
+    { title: 'Discord: important', items: [{ title: 'private DM' }] },
+    { title: 'Empty', items: [] },
+  ] });
+  assert.equal(d.sections.length, 1); assert.equal(d.sections[0].title, 'AI models & tools');
+  assert.equal(d.sections[0].items.length, 1); assert.equal(d.sections[0].items[0].text.length, 600);
+  assert.deepEqual(Object.keys(d.sections[0].items[0]), ['title', 'text', 'meta']);
+  assert.equal(L.digestForPhone({ date: 'x', sections: [] }), null);
+  assert.equal(L.digestForPhone({ date: '2026-12-01', sections: [{ title: 'Discord: sent audit', items: [{ title: 'q' }] }] }), null);
+});

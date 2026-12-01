@@ -1,4 +1,4 @@
-// task-hub main process. Local app. Network use is limited to: opening links in Chrome on request, and fetching the
+﻿// task-hub main process. Local app. Network use is limited to: opening links in Chrome on request, and fetching the
 // public news RSS feeds listed in FEEDS below (plain text only, size-capped). Nothing is ever sent anywhere.
 const { nativeTheme, app, BrowserWindow, ipcMain, shell, screen, Tray, Menu, nativeImage, powerMonitor, globalShortcut, net } = require('electron');
 const path = require('path');
@@ -50,9 +50,9 @@ const DEFAULTS = () => ({
   hist: {},
   remind: {},
   links: [
-    { name: 'Claude', url: 'https://claude.ai', color: '#d97757', glyph: '✦' },
-    { name: 'Gmail', url: 'https://mail.google.com', color: '#ea4335', glyph: '✉' },
-    { name: 'GitHub', url: 'https://github.com/Pb1323', color: '#57606a', glyph: '⌥' },
+    { name: 'Claude', url: 'https://claude.ai', color: '#d97757', glyph: 'âœ¦' },
+    { name: 'Gmail', url: 'https://mail.google.com', color: '#ea4335', glyph: 'âœ‰' },
+    { name: 'GitHub', url: 'https://github.com/Pb1323', color: '#57606a', glyph: 'âŒ¥' },
     { name: 'WhatsApp', url: 'https://web.whatsapp.com', color: '#25d366', glyph: '\u{1F4AC}' },
   ],
   focus: { goal: '', minutes: 25, taskId: null, endsAt: null, pausedLeft: null },
@@ -61,7 +61,7 @@ const DEFAULTS = () => ({
     name: 'Srinivas',
     pinned: false,
     nudgesOn: true,
-    nudges: { water: 25, walk: 50, stretch: 20 },
+    nudges: { water: 20, walk: 50, stretch: 15 },
     goals: { water: 8, walk: 6, stretch: 4 },
     eyesOn: true, eyesEvery: 10, reviseOn: true, reviseEvery: 5, chromeProfile: '', mode: 'tab',
     autoLaunchInit: false,
@@ -77,7 +77,7 @@ const udir = (...p) => path.join(app.getPath('userData'), ...p);
 function loadState() {
   const d = DEFAULTS();
   let raw = null;
-  try { raw = fs.readFileSync(dataFile(), 'utf8').replace(/^﻿/, ''); } catch { /* first run */ }
+  try { raw = fs.readFileSync(dataFile(), 'utf8').replace(/^ï»¿/, ''); } catch { /* first run */ }
   try {
     if (raw === null) throw new Error('none');
     const saved = JSON.parse(raw);
@@ -148,6 +148,19 @@ async function phoneSync() {
     if (changed) { saveSoon(); push(); }
   } catch (e) { c.err = String(e && e.message || e).slice(0, 200); }
   finally { syncWrite(); syBusy = false; if (syAgain) { syAgain = false; phoneSync(); } }
+  pushDigest();
+}
+// Today's digest (without the Discord sections) goes to the relay whenever it changes; the phone reads it aloud.
+async function pushDigest() {
+  const c = syncLoad(); if (!c || !c.url || !c.token || (TEST && !process.env.TASKHUB_SYNC_TEST)) return;
+  try {
+    const d = L.digestForPhone(pickLatest(/^\d{4}-\d{2}-\d{2}\.json$/)); if (!d) return;
+    const body = JSON.stringify(d); if (body === c.digestSent) return;
+    const r = await fetch(c.url.replace(/\/sync$/, '/digest'), { method: 'POST', headers: { Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ put: d }), signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('relay HTTP ' + r.status);
+    c.digestSent = body; delete c.digestErr;
+  } catch (e) { c.digestErr = String(e && e.message || e).slice(0, 200); }
+  syncWrite();
 }
 let inboxTimer;
 function watchInbox() {
@@ -595,7 +608,7 @@ function mentorNames() {
     if (t) t.split(/\r?\n/).slice(1).forEach((l) => { const n = l.split(',')[0].replace(/"/g, '').trim(); if (/^[A-Za-z][A-Za-z .'-]{3,40}$/.test(n)) names.add(n); });
   }
   const md = readText(path.join(DL, 'Networking-Mentors', 'pranav_tech_startup_mentors.md'), 80000) || '';
-  for (const mm of md.matchAll(/^#{1,4}\s*(?:\d+[.)]\s*)?([A-Z][A-Za-z .'-]{3,40})\s*(?:[-—(]|$)/gm)) names.add(mm[1].trim());
+  for (const mm of md.matchAll(/^#{1,4}\s*(?:\d+[.)]\s*)?([A-Z][A-Za-z .'-]{3,40})\s*(?:[-â€”(]|$)/gm)) names.add(mm[1].trim());
   return [...names].slice(0, 40);
 }
 const SEEN = () => { try { return JSON.parse(fs.readFileSync(udir('digest', 'seen.json'), 'utf8')).seen || []; } catch { return []; } };
