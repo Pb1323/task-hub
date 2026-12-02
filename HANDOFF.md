@@ -100,3 +100,9 @@ Claude (or any script) writes `%APPDATA%	ask-hub\inbox\claude-tasks.json` = `[{"
 ## Reminder timers + digest on the phone (2026-12-01)
 - Owner set water every **20 min** and stretch every **15 min** (walk 50, eye rest 10 unchanged). Saved in `%APPDATA%\task-hub\data.json` settings.nudges (backup next to it: `data.json.bak-before-timers`) and used as the built-in defaults in `src/main.js` + `clean()` fallbacks in `src/lib.js`. Adjustable in Settings.
 - `pushDigest()` (src/main.js) sends today's digest, WITHOUT the Discord sections (`digestForPhone()` in src/lib.js), to the relay's `/digest` route whenever it changes; Daybook's Digest tab pulls it and reads it aloud. Result in sync.json (`digestSent`, `digestErr`).
+
+## 2026-12-02: Tuition view
+- New nav item **Tuition** (`src/renderer/tuition.js`): per student lessons taught, block counter (default 8), rate per class, payments received, owed, dated lesson list, add/remove students. Count in the sidebar = lessons this month.
+- State: `state.tuition.students[]` in `data.json` only; not sent to the phone relay. Student data is never committed.
+- Claude adds data by dropping `%APPDATA%\task-hub\inbox\tuition.json` (`{students:[{name,subject,days,rate,blockSize,sessions:[{date,note}],payments:[{date,amount,note}]}]}`), merged by name, duplicates skipped (`tuitionInbox` in `lib.js`). Never edit `data.json` directly.
+- 25 tests pass; view screenshot-checked with a test data dir. Forms not clicked in the live app.

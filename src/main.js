@@ -45,6 +45,7 @@ const DEFAULTS = () => ({
   tasks: [],
   session: [],
   triageDone: {},
+  tuition: { students: [] },
   plan: { start: '', done: {} },
   timetable: { daily: [{ id: 'nn1', text: 'Plan the day (10 min)' }, { id: 'nn2', text: 'Evening review: tick off, plan tomorrow' }], days: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, done: {} },
   hist: {},
@@ -98,6 +99,7 @@ function loadState() {
   if (!Array.isArray(state.links)) state.links = d.links;
   if (!state.triageDone || typeof state.triageDone !== 'object') state.triageDone = {};
   if (!state.hist || typeof state.hist !== 'object') state.hist = {};
+  if (!state.tuition || !Array.isArray(state.tuition.students)) state.tuition = { students: [] };
   if (!state.plan || typeof state.plan !== 'object') state.plan = d.plan;
   state.plan.done = state.plan.done || {};
   if (!state.timetable || typeof state.timetable !== 'object') state.timetable = d.timetable;
@@ -109,7 +111,15 @@ function loadState() {
 
 // Claude drops tasks into inbox/claude-tasks.json; merge them into the list (source 'claude'), then delete the file.
 const inboxFile = () => udir('inbox', 'claude-tasks.json');
+const tuitionFile = () => udir('inbox', 'tuition.json');
+function ingestTuition() {
+  let raw; try { raw = fs.readFileSync(tuitionFile(), 'utf8'); } catch { return; }
+  const n = L.tuitionInbox(raw, state.tuition, () => Math.random().toString(36).slice(2, 10));
+  try { fs.renameSync(tuitionFile(), tuitionFile() + '.done'); } catch { try { fs.unlinkSync(tuitionFile()); } catch { /* ignore */ } }
+  if (n) { saveSoon(); push(); }
+}
 function ingestInbox() {
+  ingestTuition();
   let raw; try { raw = fs.readFileSync(inboxFile(), 'utf8'); } catch { return; }
   const add = L.claudeInbox(raw, state.tasks, () => Math.random().toString(36).slice(2, 10));
   try { fs.renameSync(inboxFile(), inboxFile() + '.done'); } catch { try { fs.unlinkSync(inboxFile()); } catch { /* ignore */ } }

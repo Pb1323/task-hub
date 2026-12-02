@@ -33,7 +33,7 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const pad = (n) => String(n).padStart(2, '0');
 const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const save = () => window.hub.setState({ tasks: S.tasks, session: S.session, links: S.links, focus: S.focus, settings: S.settings, habits: S.habits, triageDone: S.triageDone, timetable: S.timetable, plan: S.plan });
+const save = () => window.hub.setState({ tasks: S.tasks, session: S.session, links: S.links, focus: S.focus, settings: S.settings, habits: S.habits, triageDone: S.triageDone, timetable: S.timetable, plan: S.plan, tuition: S.tuition });
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const link = (url, label, cls = 'lnk') => el('button', { class: cls, onclick: () => window.hub.openLink(url), title: url }, label);
 const btn = (label, fn, cls = '') => el('button', { class: 'btn ' + cls, onclick: fn }, label);
@@ -66,13 +66,14 @@ function tickTimer() {
 }
 
 // ---------- sidebar ----------
-const NAV = [['tasks', 'Tasks', 'check-circle'], ['focus', 'Focus', 'clock'], ['goals', 'Goals', 'target'], ['timetable', 'Timetable', 'calendar'], ['projects', 'Projects', 'code-branch'], ['digest', 'Digest', 'sparkle'], ['habits', 'Habits', 'water-drop'], ['chats', 'Chats', 'news'], ['launch', 'Launch', 'link']];
+const NAV = [['tasks', 'Tasks', 'check-circle'], ['focus', 'Focus', 'clock'], ['goals', 'Goals', 'target'], ['timetable', 'Timetable', 'calendar'], ['tuition', 'Tuition', 'pencil'], ['projects', 'Projects', 'code-branch'], ['digest', 'Digest', 'sparkle'], ['habits', 'Habits', 'water-drop'], ['chats', 'Chats', 'news'], ['launch', 'Launch', 'link']];
 function navCount(k) {
   switch (k) {
     case 'tasks': return S.tasks.filter((t) => !t.done).length || '';
     case 'focus': return S.habits.focus ? `${S.habits.focus}` : '';
     case 'goals': return G ? G.items.filter((i) => !i.done && i.term === 'short').length : '';
     case 'timetable': return ttRemaining() || '';
+    case 'tuition': return tuitionNavCount(S.tuition) || '';
     case 'projects': return TR ? (TR.backlog.filter((x) => !isTicked('backlog/' + x.id, x.done)).length + TR.projects.filter((x) => x.needsYou && !isTicked('projects/' + x.id, x.category === 'done')).length) || '' : '';
     case 'digest': return DG && DG.inspo && DG.inspo.date === todayStr() ? 'new' : '';
     case 'habits': return ['water', 'walk', 'stretch'].filter((x) => S.habits[x] >= S.settings.goals[x]).length + '/3';
@@ -384,6 +385,7 @@ const VIEWS = {
     } }, inp, el('button', { class: 'btn pri', type: 'submit' }, 'Add')), chips);
     return isToday ? `${all.length - nDone} left` : '';
   },
+  tuition() { return tuitionView($('wBody')); },
   projects() {
     const b = $('wBody');
     if (!PR || !TR) { b.append(el('div', { class: 'empty' }, 'Reading project folders and the Triage Board…')); return ''; }
@@ -526,7 +528,7 @@ const VIEWS = {
     return '';
   },
 };
-const TITLES = { tasks: 'Tasks', focus: 'Focus session', goals: 'Goals', timetable: 'Timetable', projects: 'Projects & Triage', digest: 'Daily digest', habits: 'Habits', chats: 'Past Claude chats', launch: 'Launch', settings: 'Settings' };
+const TITLES = { tuition: 'Tuition', tasks: 'Tasks', focus: 'Focus session', goals: 'Goals', timetable: 'Timetable', projects: 'Projects & Triage', digest: 'Daily digest', habits: 'Habits', chats: 'Past Claude chats', launch: 'Launch', settings: 'Settings' };
 function normUrl(u) {
   u = u.trim(); if (!u) return null;
   if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;

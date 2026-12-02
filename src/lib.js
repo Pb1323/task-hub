@@ -15,8 +15,34 @@ function cleanTask(t) {
   for (const k of ['doneAt', 'createdAt', 'updatedAt']) if (Number.isFinite(t[k]) && t[k] > 0 && t[k] < 1e13) o[k] = t[k];
   return o;
 }
+// ---------- tuition (students, lessons taught, money received). Local only: never sent to the phone relay. ----------
+const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d));
+const rows = (a, n) => (Array.isArray(a) ? a : []).filter((x) => x && typeof x === 'object' && isDay(x.date)).slice(-n);
+function cleanStudent(x) {
+  return { id: str(x.id, 24), name: str(x.name, 40).trim(), subject: str(x.subject, 60), days: str(x.days, 60), rate: num(x.rate, 0, 1000, 0), blockSize: Math.round(num(x.blockSize, 1, 100, 8)),
+    sessions: rows(x.sessions, 500).map((r) => ({ id: str(r.id, 24), date: r.date, note: str(r.note, 140) })),
+    payments: rows(x.payments, 200).map((r) => ({ id: str(r.id, 24), date: r.date, amount: num(r.amount, 0, 100000, 0), note: str(r.note, 140) })) };
+}
+const cleanTuition = (t) => ({ students: (Array.isArray(t && t.students) ? t.students : []).filter((x) => x && typeof x === 'object' && str(x.name, 40).trim()).slice(0, 40).map(cleanStudent) });
+// Claude drops inbox/tuition.json: { students: [{ name, subject?, days?, rate?, blockSize?, sessions?: [{date, note}], payments?: [{date, amount, note}] }] }.
+// Merged by student name; a lesson already logged on that date (or a payment with the same date and amount) is not added twice. Mutates; returns the number of changes.
+function tuitionInbox(raw, tuition, mkId) {
+  let data; try { data = JSON.parse(String(raw).replace(/^\uFEFF/, '')); } catch { return 0; }
+  let n = 0;
+  for (const x of cleanTuition(data).students) {
+    const given = data.students.find((g) => g && str(g.name, 40).trim() === x.name) || {};
+    let s = tuition.students.find((y) => norm(y.name) === norm(x.name));
+    if (!s) { s = { ...x, id: mkId(), sessions: [], payments: [] }; tuition.students.push(s); n++; }
+    for (const k of ['subject', 'days', 'rate', 'blockSize']) if (given[k] != null && s[k] !== x[k]) { s[k] = x[k]; n++; }
+    for (const r of x.sessions) if (!s.sessions.some((o) => o.date === r.date)) { s.sessions.push({ ...r, id: mkId() }); n++; }
+    for (const r of x.payments) if (!s.payments.some((o) => o.date === r.date && o.amount === r.amount)) { s.payments.push({ ...r, id: mkId() }); n++; }
+  }
+  return n;
+}
+
 function clean(s, currentSettings) {
   const out = {};
+  if (s.tuition && typeof s.tuition === 'object') out.tuition = cleanTuition(s.tuition);
   if (Array.isArray(s.tasks)) out.tasks = s.tasks.filter((t) => t && typeof t === 'object').slice(0, 500).map(cleanTask);
   if (Array.isArray(s.links)) out.links = s.links.filter((l) => l && typeof l === 'object').slice(0, 24).map((l) => ({ name: str(l.name, 24), url: str(l.url, 300), color: str(l.color, 9), glyph: str(l.glyph, 4) }));
   if (s.focus && typeof s.focus === 'object') {
@@ -230,4 +256,4 @@ function digestForPhone(d) {
   return sections.length ? { date: d.date, sections } : null;
 }
 
-module.exports = { digestForPhone, syncStamp, syncWire, syncApply, whenFor, claudeInbox, today, clean, safeUrl, rollHabits, pickDue, stripMd, norm, parseGoals, toggleGoalLine, parseStatusBoard, folderFor, extractDoc, parseRss, cut };
+module.exports = { tuitionInbox, digestForPhone, syncStamp, syncWire, syncApply, whenFor, claudeInbox, today, clean, safeUrl, rollHabits, pickDue, stripMd, norm, parseGoals, toggleGoalLine, parseStatusBoard, folderFor, extractDoc, parseRss, cut };
