@@ -116,7 +116,10 @@ function ingestTuition() {
   let raw; try { raw = fs.readFileSync(tuitionFile(), 'utf8'); } catch { return; }
   const n = L.tuitionInbox(raw, state.tuition, () => Math.random().toString(36).slice(2, 10));
   try { fs.renameSync(tuitionFile(), tuitionFile() + '.done'); } catch { try { fs.unlinkSync(tuitionFile()); } catch { /* ignore */ } }
-  if (n) { saveSoon(); push(); }
+  if (n) { countLessons(); saveSoon(); push(); }
+}
+function countLessons() {
+  if (L.tuitionAuto(state.tuition, L.today(), () => Math.random().toString(36).slice(2, 10))) { saveSoon(); push(); }
 }
 function ingestInbox() {
   ingestTuition();
@@ -174,6 +177,7 @@ async function pushDigest() {
 }
 let inboxTimer;
 function watchInbox() {
+  countLessons(); setInterval(countLessons, 15 * 60000);
   try {
     fs.mkdirSync(udir('inbox'), { recursive: true });
     fs.watch(udir('inbox'), () => { clearTimeout(inboxTimer); inboxTimer = setTimeout(ingestInbox, 400); });

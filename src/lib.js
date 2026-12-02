@@ -18,9 +18,13 @@ function cleanTask(t) {
 // ---------- tuition (students, lessons taught, money received). Local only: never sent to the phone relay. ----------
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d));
 const rows = (a, n) => (Array.isArray(a) ? a : []).filter((x) => x && typeof x === 'object' && isDay(x.date)).slice(-n);
+const days = (a) => [...new Set((Array.isArray(a) ? a : []).filter(isDay))].sort().slice(-200);
+// auto = the weekly timetable: lessons are assumed to happen. weekdays 0=Sun..6=Sat; through = last date already counted; skip = cancelled/moved away; extra = moved to.
+const cleanAuto = (a) => ({ weekdays: [...new Set((Array.isArray(a.weekdays) ? a.weekdays : []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort(), through: isDay(a.through) ? a.through : '', skip: days(a.skip), extra: days(a.extra) });
 function cleanStudent(x) {
-  return { id: str(x.id, 24), name: str(x.name, 40).trim(), subject: str(x.subject, 60), days: str(x.days, 60), rate: num(x.rate, 0, 1000, 0), blockSize: Math.round(num(x.blockSize, 1, 100, 8)),
-    sessions: rows(x.sessions, 500).map((r) => ({ id: str(r.id, 24), date: r.date, note: str(r.note, 140) })),
+  return { id: str(x.id, 24), name: str(x.name, 40).trim(), subject: str(x.subject, 60), days: str(x.days, 60), rate: num(x.rate, 0, 1000, 0), blockSize: Math.round(num(x.blockSize, 1, 100, 8)), note: str(x.note, 140),
+    ...(x.auto && typeof x.auto === 'object' ? { auto: cleanAuto(x.auto) } : {}),
+    sessions: rows(x.sessions, 500).map((r) => ({ id: str(r.id, 24), date: r.date, note: str(r.note, 140), ...(r.free ? { free: true } : {}) })),
     payments: rows(x.payments, 200).map((r) => ({ id: str(r.id, 24), date: r.date, amount: num(r.amount, 0, 100000, 0), note: str(r.note, 140) })) };
 }
 const cleanTuition = (t) => ({ students: (Array.isArray(t && t.students) ? t.students : []).filter((x) => x && typeof x === 'object' && str(x.name, 40).trim()).slice(0, 40).map(cleanStudent) });
@@ -33,9 +37,25 @@ function tuitionInbox(raw, tuition, mkId) {
     const given = data.students.find((g) => g && str(g.name, 40).trim() === x.name) || {};
     let s = tuition.students.find((y) => norm(y.name) === norm(x.name));
     if (!s) { s = { ...x, id: mkId(), sessions: [], payments: [] }; tuition.students.push(s); n++; }
-    for (const k of ['subject', 'days', 'rate', 'blockSize']) if (given[k] != null && s[k] !== x[k]) { s[k] = x[k]; n++; }
+    for (const k of ['subject', 'days', 'rate', 'blockSize', 'note', 'auto']) if (given[k] != null && JSON.stringify(s[k]) !== JSON.stringify(x[k])) { s[k] = x[k]; n++; }
     for (const r of x.sessions) if (!s.sessions.some((o) => o.date === r.date)) { s.sessions.push({ ...r, id: mkId() }); n++; }
     for (const r of x.payments) if (!s.payments.some((o) => o.date === r.date && o.amount === r.amount)) { s.payments.push({ ...r, id: mkId() }); n++; }
+  }
+  return n;
+}
+
+// Count timetabled lessons whose day has passed. Each date is processed once, so a lesson the owner deletes stays deleted. Mutates; returns lessons added.
+function tuitionAuto(tuition, todayKey, mkId) {
+  let n = 0;
+  for (const s of tuition.students) {
+    const a = s.auto; if (!a || !a.through) continue;
+    const last = addDaysKey(todayKey, -1);
+    for (let d = addDaysKey(a.through, 1), i = 0; d <= last && i < 400; d = addDaysKey(d, 1), i++) {
+      const [y, m, dd] = d.split('-').map(Number);
+      const due = a.extra.includes(d) || (a.weekdays.includes(new Date(y, m - 1, dd).getDay()) && !a.skip.includes(d));
+      if (due && !s.sessions.some((x) => x.date === d)) { s.sessions.push({ id: mkId(), date: d, note: '' }); n++; }
+      a.through = d;
+    }
   }
   return n;
 }
@@ -256,4 +276,4 @@ function digestForPhone(d) {
   return sections.length ? { date: d.date, sections } : null;
 }
 
-module.exports = { tuitionInbox, digestForPhone, syncStamp, syncWire, syncApply, whenFor, claudeInbox, today, clean, safeUrl, rollHabits, pickDue, stripMd, norm, parseGoals, toggleGoalLine, parseStatusBoard, folderFor, extractDoc, parseRss, cut };
+module.exports = { tuitionAuto, tuitionInbox, digestForPhone, syncStamp, syncWire, syncApply, whenFor, claudeInbox, today, clean, safeUrl, rollHabits, pickDue, stripMd, norm, parseGoals, toggleGoalLine, parseStatusBoard, folderFor, extractDoc, parseRss, cut };

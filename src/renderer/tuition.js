@@ -1,12 +1,36 @@
 // Tuition view: lessons taught, money received and what is owed, per student. Loaded before app.js and uses its helpers (el, btn, S, save...) when called.
 function tuitionSummary(s) {
-  const lessons = s.sessions.length, paid = s.payments.reduce((a, p) => a + p.amount, 0), billed = lessons * s.rate;
+  const lessons = s.sessions.filter((x) => !x.free).length, paid = s.payments.reduce((a, p) => a + p.amount, 0), billed = lessons * s.rate;
   const block = lessons ? Math.floor((lessons - 1) / s.blockSize) + 1 : 1, inBlock = lessons ? lessons - (block - 1) * s.blockSize : 0;
   return { lessons, paid, billed, block, inBlock, owed: s.rate ? billed - paid : null, covered: s.rate ? Math.floor(paid / s.rate + 1e-9) : null };
 }
 function tuitionNavCount(t) { // lessons taught this month, across students
   const m = todayStr().slice(0, 7);
   return ((t && t.students) || []).reduce((a, s) => a + s.sessions.filter((x) => x.date.startsWith(m)).length, 0);
+}
+const addDay = (k, n) => { const [y, m, d] = k.split('-').map(Number), x = new Date(y, m - 1, d + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+const weekdayOf = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).getDay(); };
+function upcomingLessons(s, from, n) { // the next n timetabled dates, today included
+  const a = s.auto, out = [];
+  if (!a) return out;
+  for (let d = from, i = 0; out.length < n && i < 120; d = addDay(d, 1), i++) if (d > a.through && (a.extra.includes(d) || (a.weekdays.includes(weekdayOf(d)) && !a.skip.includes(d))) && !s.sessions.some((x) => x.date === d)) out.push(d);
+  return out;
+}
+function cancelLesson(s, d) { const a = s.auto; if (a.extra.includes(d)) a.extra = a.extra.filter((x) => x !== d); if (a.weekdays.includes(weekdayOf(d)) && !a.skip.includes(d)) a.skip.push(d); }
+function moveLesson(s, from, to) {
+  const a = s.auto; cancelLesson(s, from);
+  if (to <= a.through) { if (!s.sessions.some((x) => x.date === to)) s.sessions.push({ id: uid(), date: to, note: 'Moved' }); return; }
+  a.skip = a.skip.filter((x) => x !== to); if (!a.weekdays.includes(weekdayOf(to)) && !a.extra.includes(to)) a.extra.push(to);
+}
+function timetableBlock(s, day, commit) {
+  const set = (k) => { const a = s.auto || (s.auto = { weekdays: [], through: addDay(todayStr(), -1), skip: [], extra: [] }); if (!a.weekdays.length) a.through = addDay(todayStr(), -1); a.weekdays = a.weekdays.includes(k) ? a.weekdays.filter((x) => x !== k) : [...a.weekdays, k].sort(); commit(); };
+  return [el('div', { class: 'gh' }, 'Weekly lessons · counted automatically the next day'),
+    el('div', { class: 'ttday' }, [['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5], ['Sat', 6], ['Sun', 0]].map(([l, k]) => el('button', { class: 'chip' + (s.auto && s.auto.weekdays.includes(k) ? ' on' : ''), onclick: () => set(k) }, l))),
+    ...upcomingLessons(s, todayStr(), 4).map((d) => {
+      const to = el('input', { type: 'date', class: 'field', style: 'max-width:150px', 'aria-label': 'Move lesson to' });
+      to.onchange = () => { if (to.value && to.value !== d) { moveLesson(s, d, to.value); commit(); } };
+      return el('div', { class: 'row' }, el('div', { class: 'pchip', style: 'min-width:150px;text-align:center' }, day(d)), el('div', { class: 't sub' }, 'coming up · pick a date to move it'), to, btn('Cancel', () => { cancelLesson(s, d); commit(); }, 'sm'));
+    })];
 }
 const gbp = (n) => '£' + (Math.round(n * 100) / 100).toLocaleString('en-GB');
 
@@ -38,15 +62,17 @@ function tuitionView(b) {
     let armed = false;
     b.append(el('div', { class: 'card' },
       el('div', { style: 'display:flex;justify-content:space-between;gap:8px' }, el('h3', {}, s.name), el('span', { class: 'sub' }, [s.subject, s.days].filter(Boolean).join(' · '))),
+      s.note ? el('div', { class: 'sub' }, s.note) : '',
       el('div', { style: 'display:flex;gap:12px;flex-wrap:wrap;margin:8px 0' }, stat('Lessons taught', String(x.lessons)), stat(`Block ${x.block}`, `${x.inBlock}/${s.blockSize}`, x.inBlock === s.blockSize ? 'block finished' : `${s.blockSize - x.inBlock} to go`),
         stat('Received', gbp(x.paid), s.payments.length ? '' : 'nothing logged'), stat(x.owed < 0 ? 'Credit' : 'Owed', owed, owedSub)),
       s.blockSize <= 24 ? el('div', { style: 'display:flex;gap:5px;margin-bottom:10px' }, Array.from({ length: s.blockSize }, (_v, k) => el('i', { style: `flex:1;height:7px;border-radius:4px;background:${k < x.inBlock ? 'var(--acc)' : 'var(--track)'}` }))) : '',
       el('div', { class: 'set' }, el('span', {}, 'Rate per class (£)'), rate), el('div', { class: 'set' }, el('span', {}, 'Lessons per block'), size),
       el('form', { class: 'add', style: 'margin-top:8px', onsubmit: (e) => { e.preventDefault(); if (!sDate.value) return; s.sessions.push({ id: uid(), date: sDate.value, note: sNote.value.trim() }); commit(); } }, sDate, sNote, el('button', { class: 'btn pri', type: 'submit' }, 'Log lesson')),
       el('form', { class: 'add', style: 'margin-top:8px', onsubmit: (e) => { e.preventDefault(); const a = +pAmt.value; if (!(a > 0) || !pDate.value) return; s.payments.push({ id: uid(), date: pDate.value, amount: Math.min(100000, a), note: '' }); commit(); } }, pAmt, pDate, el('button', { class: 'btn', type: 'submit' }, 'Log payment')),
-      s.payments.length ? [el('div', { class: 'gh' }, 'Payments'), newest(s.payments).map((r) => entry(s.payments, r, gbp(r.amount) + (r.note ? ' · ' + r.note : '')))] : '',
+      ...timetableBlock(s, day, commit),
+      ...(s.payments.length ? [el('div', { class: 'gh' }, 'Payments'), ...newest(s.payments).map((r) => entry(s.payments, r, gbp(r.amount) + (r.note ? ' · ' + r.note : '')))] : []),
       el('div', { class: 'gh' }, 'Lessons'),
-      shown.map((r) => entry(s.sessions, r, `Lesson ${[...lessons].reverse().indexOf(r) + 1}` + (r.note ? ' · ' + r.note : ''))),
+      shown.map((r) => entry(s.sessions, r, (r.free ? 'Free intro' : `Lesson ${[...lessons].reverse().filter((y) => !y.free).indexOf(r) + 1}`) + (r.note ? ' · ' + r.note : ''))),
       el('div', { class: 'add', style: 'margin-top:8px' }, lessons.length > 8 ? btn(open.has(key) ? 'Show fewer' : `Show all ${lessons.length}`, () => { open.has(key) ? open.delete(key) : open.add(key); renderView(); }, 'sm') : '',
         el('button', { class: 'btn sm', onclick: (e) => { if (!armed) { armed = true; e.currentTarget.textContent = 'Click again to remove ' + s.name; return; } students.splice(students.indexOf(s), 1); commit(); } }, 'Remove student'))));
   });
@@ -55,4 +81,4 @@ function tuitionView(b) {
   b.append(el('div', { class: 'gh' }, 'Add a student'), el('form', { class: 'add', onsubmit: (e) => { e.preventDefault(); if (!nm.value.trim()) return; students.push({ id: uid(), name: nm.value.trim(), subject: sub.value.trim(), days: dy.value.trim(), rate: 0, blockSize: 8, sessions: [], payments: [] }); commit(); } }, nm, sub, dy, el('button', { class: 'btn pri', type: 'submit' }, 'Add')));
   return students.length ? `${students.length} student${students.length === 1 ? '' : 's'}` : '';
 }
-if (typeof module !== 'undefined') module.exports = { tuitionSummary };
+if (typeof module !== 'undefined') module.exports = { tuitionSummary, upcomingLessons };
