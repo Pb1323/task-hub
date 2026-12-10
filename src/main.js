@@ -27,6 +27,9 @@ const HOME = os.homedir();
 const DL = process.env.TASKHUB_ROOT || path.join(HOME, 'Downloads');
 const GOALS_FILE = path.join(DL, 'GOALS.md');
 const BOARD_FILE = path.join(DL, 'CLAUDE.md');
+const PROJECTS = path.join(HOME, 'Projects');
+// A project folder lives in ~/Projects (new, 2026-12-10) or, until moved, in Downloads.
+const projectDir = (name) => [PROJECTS, DL].map((r) => path.join(r, name)).find((p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } }) || null;
 const CHROME = ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
   path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe')].find((p) => { try { return fs.existsSync(p); } catch { return false; } }) || null;
 const FEEDS = [
@@ -377,8 +380,8 @@ function writePrompts() {
 function openClaude({ project, prompt } = {}) {
   let cwd = DL;
   if (typeof project === 'string' && project && !/[\\/]/.test(project) && project !== '..') {
-    const p = path.join(DL, project);
-    try { if (fs.statSync(p).isDirectory()) cwd = p; } catch { /* keep Downloads */ }
+    const p = projectDir(project);
+    if (p) cwd = p;
   }
   let cmd = 'claude';
   if (typeof prompt === 'string' && Object.hasOwn(PROMPTS, prompt)) {
@@ -402,7 +405,7 @@ function openTerminal(cwd = DL) {
 }
 
 const LOCATIONS = () => [
-  ['Downloads', DL], ['Documents', path.join(HOME, 'Documents')], ['Desktop', path.join(HOME, 'OneDrive', 'Desktop')],
+  ['Projects', PROJECTS], ['Downloads', DL], ['Documents', path.join(HOME, 'Documents')], ['Desktop', path.join(HOME, 'OneDrive', 'Desktop')],
   ['Drive D:', 'D:\\'], ['GitHub backups', path.join(HOME, 'GitHubBackups')], ['task-hub data', app.getPath('userData')],
 ].filter(([, p]) => { try { return fs.existsSync(p); } catch { return false; } });
 
@@ -514,8 +517,17 @@ async function projectsGet() {
   if (projCache.v && Date.now() - projCache.t < 60000) return projCache.v;
   const fsp = fs.promises;
   const board = L.parseStatusBoard(readText(BOARD_FILE, 800000) || '');
-  let folders = [];
-  try { folders = (await fsp.readdir(DL, { withFileTypes: true })).filter((d) => d.isDirectory() && !d.name.startsWith('.') && d.name !== 'node_modules').map((d) => d.name); } catch { /* ignore */ }
+  // 2026-12-10: project folders are moving from Downloads to ~/Projects; look in both.
+  const ROOTS = [path.join(HOME, 'Projects'), DL];
+  const where = {};
+  for (const root of ROOTS) {
+    try {
+      for (const d of await fsp.readdir(root, { withFileTypes: true })) {
+        if (d.isDirectory() && !d.name.startsWith('.') && d.name !== 'node_modules' && !where[d.name]) where[d.name] = root;
+      }
+    } catch { /* root absent */ }
+  }
+  const folders = Object.keys(where);
   const DOCS = ['updates.md', 'UPDATES.md', 'status.md', 'STATUS.md', 'HANDOFF.md', 'CLAUDE.md'];
   const out = [];
   for (const row of board.slice(0, 90)) {
@@ -524,10 +536,10 @@ async function projectsGet() {
     if (folder) {
       let best = null;
       for (const f of DOCS) {
-        try { const st = await fsp.stat(path.join(DL, folder, f)); if (!best || st.mtimeMs > best.m + 1000) best = { f, m: st.mtimeMs }; } catch { /* absent */ }
+        try { const st = await fsp.stat(path.join(where[folder], folder, f)); if (!best || st.mtimeMs > best.m + 1000) best = { f, m: st.mtimeMs }; } catch { /* absent */ }
       }
       if (best) {
-        const text = (await fsp.readFile(path.join(DL, folder, best.f), 'utf8')).slice(0, 80000);
+        const text = (await fsp.readFile(path.join(where[folder], folder, best.f), 'utf8')).slice(0, 80000);
         doc = { file: best.f, mtime: best.m, ...L.extractDoc(text) };
       }
     }
@@ -911,7 +923,7 @@ ipcMain.on('chats:resume', (_e, id) => {
 ipcMain.on('open:terminal', () => { if (once('t')) openTerminal(); });
 ipcMain.on('open:folder', (_e, o) => {
   if (!o || typeof o !== 'object') return;
-  if (typeof o.project === 'string' && o.project && !/[\\/]/.test(o.project)) { const p = path.join(DL, o.project); if (fs.existsSync(p)) shell.openPath(p); return; }
+  if (typeof o.project === 'string' && o.project && !/[\\/]/.test(o.project)) { const p = projectDir(o.project); if (p) shell.openPath(p); return; }
   const loc = LOCATIONS()[Number(o.loc)];
   if (loc) shell.openPath(loc[1]);
 });

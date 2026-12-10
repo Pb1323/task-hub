@@ -110,3 +110,6 @@ Claude (or any script) writes `%APPDATA%	ask-hub\inbox\claude-tasks.json` = `[{"
 
 ## 2026-12-10: lessons left on Tuition cards
 - Each student card now shows "Paid lessons left" (floor(paid/rate) - lessons taught), money left, and the next lesson date from the `auto` timetable. Auto-counting unchanged: Vedaansh Mon/Fri, Meyanne Wed/Thu, counted the day after. To mark a session that didn't happen, the owner tells Claude, which adds the date to `auto.skip` via the inbox or cancels it from the card. 26 tests pass; not checked in the running app (needs a restart).
+
+## 2026-12-10: two project roots
+Project folders are moving from `Downloads` to `~/Projects` (one at a time). `projectDir()` in `src/main.js` checks `~/Projects/<name>` first, then `Downloads/<name>`; the Projects view, "Open folder" and "Claude here" all use it, and a "Projects" location was added. The board (`Downloads/CLAUDE.md`) and `GOALS.md` still live in Downloads. 26 tests pass; not yet checked in the running app (restart task-hub to load it).
