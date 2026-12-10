@@ -107,3 +107,6 @@ Claude (or any script) writes `%APPDATA%	ask-hub\inbox\claude-tasks.json` = `[{"
 - Claude adds data by dropping `%APPDATA%\task-hub\inbox\tuition.json` (`{students:[{name,subject,days,rate,blockSize,sessions:[{date,note}],payments:[{date,amount,note}]}]}`), merged by name, duplicates skipped (`tuitionInbox` in `lib.js`). Never edit `data.json` directly.
 - 25 tests pass; view screenshot-checked with a test data dir. Forms not clicked in the live app.
 - Same day, later: weekly timetable per student (`auto` = weekdays/through/skip/extra). Lessons are assumed to happen and are counted the day after (`tuitionAuto`, run in main every 15 min); cancel/move from the card, or Claude changes `auto` via the inbox. Free sessions (`free:true`) are listed but not billed. 26 tests pass.
+
+## 2026-12-10: lessons left on Tuition cards
+- Each student card now shows "Paid lessons left" (floor(paid/rate) - lessons taught), money left, and the next lesson date from the `auto` timetable. Auto-counting unchanged: Vedaansh Mon/Fri, Meyanne Wed/Thu, counted the day after. To mark a session that didn't happen, the owner tells Claude, which adds the date to `auto.skip` via the inbox or cancels it from the card. 26 tests pass; not checked in the running app (needs a restart).
