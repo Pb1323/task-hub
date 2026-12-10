@@ -55,6 +55,8 @@ function tuitionView(b) {
     const pAmt = input({ type: 'number', min: '0', step: '0.5', placeholder: '£ received', style: 'max-width:120px', 'aria-label': 'Amount received' }), pDate = input({ type: 'date', style: 'max-width:160px', 'aria-label': 'Payment date' }, todayStr());
     const owed = x.owed == null ? '–' : x.owed >= 0 ? gbp(x.owed) : gbp(-x.owed);
     const owedSub = x.owed == null ? 'set a rate' : x.owed > 0 ? `${x.lessons - x.covered} lesson${x.lessons - x.covered === 1 ? '' : 's'} unpaid` : x.owed < 0 ? 'paid in advance' : 'all paid';
+    const left = x.covered == null ? null : x.covered - x.lessons;
+    const nextLesson = (() => { const a = s.auto; if (!a || !a.weekdays) return ''; for (let i = 0; i < 60; i++) { const d = new Date(); d.setDate(d.getDate() + i); const ky = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; if ((a.extra || []).includes(ky) || (a.weekdays.includes(d.getDay()) && !(a.skip || []).includes(ky))) return 'next ' + day(ky); } return ''; })();
     const entry = (list, r, text) => el('div', { class: 'row' }, el('div', { class: 'pchip', style: 'min-width:150px;text-align:center' }, day(r.date)), el('div', { class: 't' }, text),
       el('div', { class: 'a' }, el('button', { title: 'Delete', onclick: () => { list.splice(list.indexOf(r), 1); commit(); } }, '✕')));
     const newest = (a) => [...a].sort((p, q) => q.date.localeCompare(p.date));
@@ -64,7 +66,8 @@ function tuitionView(b) {
       el('div', { style: 'display:flex;justify-content:space-between;gap:8px' }, el('h3', {}, s.name), el('span', { class: 'sub' }, [s.subject, s.days].filter(Boolean).join(' · '))),
       s.note ? el('div', { class: 'sub' }, s.note) : '',
       el('div', { style: 'display:flex;gap:12px;flex-wrap:wrap;margin:8px 0' }, stat('Lessons taught', String(x.lessons)), stat(`Block ${x.block}`, `${x.inBlock}/${s.blockSize}`, x.inBlock === s.blockSize ? 'block finished' : `${s.blockSize - x.inBlock} to go`),
-        stat('Received', gbp(x.paid), s.payments.length ? '' : 'nothing logged'), stat(x.owed < 0 ? 'Credit' : 'Owed', owed, owedSub)),
+        stat('Received', gbp(x.paid), s.payments.length ? '' : 'nothing logged'), stat(x.owed < 0 ? 'Credit' : 'Owed', owed, owedSub),
+        left == null ? '' : stat('Paid lessons left', String(Math.max(0, left)), left > 0 ? `${gbp(left * s.rate)} left · ${nextLesson}` : left === 0 ? 'top-up due' : `${-left} unpaid`)),
       s.blockSize <= 24 ? el('div', { style: 'display:flex;gap:5px;margin-bottom:10px' }, Array.from({ length: s.blockSize }, (_v, k) => el('i', { style: `flex:1;height:7px;border-radius:4px;background:${k < x.inBlock ? 'var(--acc)' : 'var(--track)'}` }))) : '',
       el('div', { class: 'set' }, el('span', {}, 'Rate per class (£)'), rate), el('div', { class: 'set' }, el('span', {}, 'Lessons per block'), size),
       el('form', { class: 'add', style: 'margin-top:8px', onsubmit: (e) => { e.preventDefault(); if (!sDate.value) return; s.sessions.push({ id: uid(), date: sDate.value, note: sNote.value.trim() }); commit(); } }, sDate, sNote, el('button', { class: 'btn pri', type: 'submit' }, 'Log lesson')),
